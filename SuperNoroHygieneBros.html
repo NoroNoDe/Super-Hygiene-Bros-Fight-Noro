@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Super Hygiene Bros: No-Heal Edition</title>
+    <style>
+        body { margin: 0; background-color: #1a1a1a; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: 'Press Start 2P', cursive; color: #eee; overflow: hidden; }
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        canvas { border: 8px solid #333; background: #87CEEB; box-shadow: 0 0 60px rgba(0,0,0,0.7); }
+        #ui { position: absolute; width: 800px; top: 15px; display: flex; justify-content: space-between; padding: 0 30px; box-sizing: border-box; text-shadow: 3px 3px #000; z-index: 10; pointer-events: none;}
+        .stat { font-size: 16px; color: #fff; }
+        #bossUI { position: absolute; top: 60px; width: 400px; height: 20px; border: 3px solid #fff; display: none; left: 200px; background: #333; }
+        #bossHP { width: 100%; height: 100%; background: #e63946; transition: width 0.2s; }
+        #titleScreen, #gameOverScreen { position: absolute; width: 800px; height: 600px; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 100; }
+        .button { padding: 20px 40px; background: #2a9d8f; color: white; border: 4px solid #fff; cursor: pointer; font-family: 'Press Start 2P'; margin-top: 20px; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <div class="stat">HYGIENE: <span id="hp">100</span>%</div>
+    <div class="stat">SCORE: <span id="score">0</span></div>
+</div>
+
+<div id="bossUI"><div id="bossHP"></div><div style="font-size: 10px; text-align: center; margin-top: 5px;">MEGA-NORO KOLOS</div></div>
+
+<div id="titleScreen">
+    <h1 style="color: #e63946; font-size: 26px; text-align:center;">SUPER HYGIENE BROS:<br>NO-HEAL MODE</h1>
+    <p style="color: #ffd700; font-size: 10px; margin-top: 10px;">PREVENT INFECTION AT ALL COSTS</p>
+    <div class="button" onclick="startGame()">START MISSION</div>
+</div>
+
+<div id="gameOverScreen" style="display:none;">
+    <h1 id="endTitle" style="color: #e63946;">INFECTED!</h1>
+    <p id="finalScore">Score: 0</p>
+    <div class="button" onclick="location.reload()">PLAY AGAIN</div>
+</div>
+
+<canvas id="gameCanvas" width="800" height="600"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    let gameActive = false, score = 0, hp = 100, frame = 0, invul = 0;
+    let lastShotTime = 0, shootDelay = 180;
+    let bossActive = false, bossHP = 100, bossY = 300, bossDir = 1;
+
+    const player = { x: 100, y: 400, w: 40, h: 55, vx: 0, vy: 0, grounded: false, facing: 1 };
+    const tables = [{ x: 150, y: 380, w: 150, h: 20 }, { x: 500, y: 320, w: 150, h: 20 }];
+    let enemies = [], soaps = [], powerups = [];
+    const keys = {};
+
+    window.addEventListener('keydown', e => { keys[e.code] = true; if(['Space', 'ArrowUp'].includes(e.code)) e.preventDefault(); });
+    window.addEventListener('keyup', e => keys[e.code] = false);
+
+    function startGame() {
+        document.getElementById('titleScreen').style.display = 'none';
+        gameActive = true;
+        requestAnimationFrame(loop);
+    }
+
+    function loop(timestamp) {
+        if(!gameActive) return;
+        update(timestamp);
+        draw();
+        requestAnimationFrame(loop);
+    }
+
+    function update(timestamp) {
+        frame++;
+        if (keys['ArrowRight']) { player.vx += 0.8; player.facing = 1; }
+        if (keys['ArrowLeft']) { player.vx -= 0.8; player.facing = -1; }
+        if (keys['ArrowUp'] && player.grounded) { player.vy = -16; player.grounded = false; }
+        
+        player.vx *= 0.85; player.vy += 0.8;
+        player.x += player.vx; player.y += player.vy;
+
+        player.grounded = false;
+        if (player.y > 550 - player.h) { player.y = 550 - player.h; player.vy = 0; player.grounded = true; }
+        
+        tables.forEach(t => {
+            if (player.x + player.w > t.x && player.x < t.x + t.w && player.y + player.h > t.y && player.y + player.h < t.y + 25 && player.vy >= 0) {
+                player.y = t.y - player.h; player.vy = 0; player.grounded = true;
+                // HEALING IS HIER VERWIJDERD
+            }
+        });
+
+        if (keys['Space'] && timestamp - lastShotTime > shootDelay) {
+            soaps.push({ x: player.x + (player.facing > 0 ? 35 : 0), y: player.y + 20, vx: player.facing * 15, vy: -2.5, r: 8 });
+            lastShotTime = timestamp;
+        }
+
+        soaps.forEach((s, i) => {
+            s.x += s.vx; s.y += s.vy; s.vy += 0.22;
+            if (s.x < -50 || s.x > 850 || s.y > 600) soaps.splice(i, 1);
+        });
+
+        if (score >= 5000 && !bossActive) {
+            bossActive = true;
+            document.getElementById('bossUI').style.display = 'block';
+        }
+
+        if (bossActive) {
+            bossY += 3 * bossDir;
+            if (bossY > 450 || bossY < 100) bossDir *= -1;
+            if (frame % 60 === 0) enemies.push({x: 700, y: bossY, r: 20, s: 5});
+        } else if (frame % 50 === 0) {
+            enemies.push({x: 850, y: 100 + Math.random() * 400, r: 25, s: 4 + (score/2000)});
+        }
+
+        if (frame % 1000 === 0) powerups.push({x: 850, y: 300, r: 15});
+        powerups.forEach((p, i) => {
+            p.x -= 3;
+            if (Math.hypot(player.x+20 - p.x, player.y+25 - p.y) < 35) {
+                enemies = []; powerups.splice(i, 1); score += 500;
+                if(bossActive) bossHP -= 10;
+            }
+        });
+
+        for (let i = enemies.length - 1; i >= 0; i--) {
+            let en = enemies[i]; en.x -= en.s;
+            for (let j = soaps.length - 1; j >= 0; j--) {
+                if (Math.hypot(en.x - soaps[j].x, en.y - soaps[j].y) < en.r + 8) {
+                    enemies.splice(i, 1); soaps.splice(j, 1); score += 100; break;
+                }
+            }
+            if (invul <= 0 && Math.hypot(en.x - (player.x + 20), en.y - (player.y + 25)) < en.r + 12) {
+                hp -= 20; invul = 50;
+            }
+        }
+
+        if (bossActive) {
+            soaps.forEach((s, si) => {
+                if (Math.hypot(700 - s.x, bossY - s.y) < 60) {
+                    bossHP -= 2; soaps.splice(si, 1);
+                    document.getElementById('bossHP').style.width = bossHP + "%";
+                }
+            });
+            if (bossHP <= 0) {
+                score += 10000; bossActive = false; gameActive = false;
+                document.getElementById('endTitle').innerText = "VICTORY!";
+                document.getElementById('endTitle').style.color = "#2ecc71";
+                document.getElementById('gameOverScreen').style.display = 'flex';
+            }
+        }
+
+        if (hp <= 0) { gameActive = false; document.getElementById('gameOverScreen').style.display = 'flex'; }
+        if (invul > 0) invul--;
+        document.getElementById('hp').innerText = Math.max(0, Math.floor(hp));
+        document.getElementById('score').innerText = score;
+        document.getElementById('finalScore').innerText = "Score: " + score;
+    }
+
+    function draw() {
+        ctx.clearRect(0,0,800,600);
+        ctx.fillStyle = '#457b9d'; ctx.fillRect(0, 550, 800, 50);
+        tables.forEach(t => {
+            ctx.fillStyle = '#e63946'; ctx.fillRect(t.x, t.y, t.w, t.h);
+            ctx.fillStyle = '#f1faee'; ctx.fillRect(t.x + 15, t.y + t.h, 6, 200); ctx.fillRect(t.x + t.w - 21, t.y + t.h, 6, 200);
+        });
+
+        if (invul % 8 < 4) {
+            const px = player.x, py = player.y, f = player.facing;
+            ctx.fillStyle = '#FF0000'; ctx.fillRect(px+(f>0?5:10), py, 25, 10); 
+            ctx.fillStyle = '#FFCC99'; ctx.fillRect(px+(f>0?10:5), py+10, 25, 20); 
+            ctx.fillStyle = '#0000FF'; ctx.fillRect(px+5, py+35, 30, 20); 
+            ctx.fillStyle = '#000'; ctx.fillRect(px+(f>0?25:12), py+14, 4, 6); 
+        }
+
+        if (bossActive) {
+            ctx.save(); ctx.translate(700, bossY);
+            ctx.fillStyle = '#8e44ad'; ctx.beginPath(); ctx.arc(0, 0, 60, 0, Math.PI*2); ctx.fill();
+            ctx.strokeStyle = '#4b0082'; ctx.lineWidth = 5;
+            for(let i=0; i<12; i++) {
+                const ang = i * Math.PI/6 + frame*0.05;
+                ctx.moveTo(0,0); ctx.lineTo(Math.cos(ang)*80, Math.sin(ang)*80);
+            }
+            ctx.stroke();
+            ctx.fillStyle = 'red'; ctx.beginPath(); ctx.arc(-20, -10, 10, 0, Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.arc(20, -10, 10, 0, Math.PI*2); ctx.fill();
+            ctx.restore();
+        }
+
+        enemies.forEach(en => {
+            ctx.save(); ctx.translate(en.x, en.y);
+            ctx.fillStyle = '#2b9348'; ctx.beginPath(); ctx.arc(0, 0, en.r, 0, Math.PI*2); ctx.fill();
+            ctx.strokeStyle = '#1b5e20'; ctx.lineWidth = 3;
+            for(let i=0; i<8; i++){
+                const ang = i * Math.PI/4 + frame*0.1;
+                ctx.moveTo(0,0); ctx.lineTo(Math.cos(ang)*(en.r+8), Math.sin(ang)*(en.r+8));
+            }
+            ctx.stroke();
+            ctx.fillStyle = 'red'; ctx.beginPath(); ctx.arc(-6, -4, 4, 0, Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.arc(6, -4, 4, 0, Math.PI*2); ctx.fill();
+            ctx.restore();
+        });
+
+        soaps.forEach(s => { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI*2); ctx.fill(); });
+        powerups.forEach(p => { ctx.fillStyle = '#fff'; ctx.fillRect(p.x-12, p.y-18, 24, 36); ctx.fillStyle = '#00f'; ctx.fillRect(p.x-12, p.y-5, 24, 12); });
+    }
+</script>
+</body>
+</html>
